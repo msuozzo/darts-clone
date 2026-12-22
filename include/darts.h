@@ -2,6 +2,7 @@
 #define DARTS_H_
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <new>
 
@@ -11,12 +12,17 @@
 // file name and the line number. For example, DARTS_THROW("error message") at
 // line 123 of "darts.h" throws a <Darts::Exception> which has a pointer to
 // "darts.h:123: exception: error message". The message is available by using
-// what() as well as that of <std::exception>.
+// what() as well as that of <std::exception>. When exceptions are disabled,
+// DARTS_THROW() calls std::abort().
 #define DARTS_INT_TO_STR(value) #value
 #define DARTS_LINE_TO_STR(line) DARTS_INT_TO_STR(line)
 #define DARTS_LINE_STR DARTS_LINE_TO_STR(__LINE__)
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
 #define DARTS_THROW(msg) throw Darts::Details::Exception( \
   __FILE__ ":" DARTS_LINE_STR ": exception: " msg)
+#else
+#define DARTS_THROW(msg) std::abort()
+#endif
 
 namespace Darts {
 
@@ -393,15 +399,13 @@ int DoubleArrayImpl<A, B, T, C>::open(const char *file_name,
     }
   }
 
-  unit_type *buf;
-  try {
-    buf = new unit_type[size];
-    for (id_type i = 0; i < 256; ++i) {
-      buf[i] = units[i];
-    }
-  } catch (const std::bad_alloc &) {
+  unit_type *buf = new (std::nothrow) unit_type[size];
+  if (buf == NULL) {
     std::fclose(file);
     DARTS_THROW("failed to open double-array: std::bad_alloc");
+  }
+  for (id_type i = 0; i < 256; ++i) {
+    buf[i] = units[i];
   }
 
   if (size > 256) {
@@ -762,10 +766,8 @@ void AutoPool<T>::resize_buf(std::size_t size) {
     }
   }
 
-  AutoArray<char> buf;
-  try {
-    buf.reset(new char[sizeof(T) * capacity]);
-  } catch (const std::bad_alloc &) {
+  AutoArray<char> buf(new (std::nothrow) char[sizeof(T) * capacity]);
+  if (buf.empty()) {
     DARTS_THROW("failed to resize pool: std::bad_alloc");
   }
 
@@ -902,11 +904,11 @@ class BitVector {
 };
 
 inline void BitVector::build() {
-  try {
-    ranks_.reset(new id_type[units_.size()]);
-  } catch (const std::bad_alloc &) {
+  id_type *ranks = new (std::nothrow) id_type[units_.size()];
+  if (ranks == NULL) {
     DARTS_THROW("failed to build rank index: std::bad_alloc");
   }
+  ranks_.reset(ranks);
 
   num_ones_ = 0;
   for (std::size_t i = 0; i < units_.size(); ++i) {
